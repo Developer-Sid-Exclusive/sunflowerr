@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Golden Hour Sunflower Meadow — Interactive Botanical Art</title>
+  <!-- Tailwind CSS for minimal floating glassmorphic controls -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0e1330;
+      font-family: 'Inter', sans-serif;
+    }
+    #scene {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .font-serif-display {
+      font-family: 'Playfair Display', serif;
+    }
+    .glass-panel {
+      background: rgba(16, 18, 38, 0.48);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 232, 190, 0.18);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    .hud-btn {
+      transition: all 0.2s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(255, 224, 150, 0.22);
+      transform: translateY(-1px);
+    }
+    .hud-btn.active {
+      background: rgba(255, 188, 72, 0.32);
+      border-color: rgba(255, 218, 128, 0.65);
+      color: #fff6dc;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- Fullscreen HiDPI Canvas -->
+  <canvas id="scene"></canvas>
+
+  <!-- Subtle Title Watermark (Top Left) -->
+  <div id="titleBadge" class="pointer-events-none fixed top-4 left-4 sm:top-6 sm:left-6 z-10 transition-opacity duration-500">
+    <h1 class="font-serif-display text-lg sm:text-2xl tracking-wide text-amber-100/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
+      Golden Hour Meadow
+    </h1>
+    <p class="text-[11px] sm:text-xs text-amber-200/70 tracking-widest uppercase mt-0.5 drop-shadow">
+      Move or tap to stir fireflies &amp; golden pollen
+    </p>
+  </div>
+
+  <!-- Show HUD Floating Pill (visible only when HUD is hidden) -->
+  <button
+    id="showHudBtn"
+    aria-label="Show Controls"
+    class="hidden fixed bottom-5 right-5 z-20 glass-panel text-amber-100/90 text-xs font-medium px-4 py-2.5 rounded-full hud-btn"
+  >
+    Show Controls
+  </button>
+
+  <!-- Floating Glassmorphic Controls (Bottom Center) -->
+  <div
+    id="hudBar"
+    class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-2xl glass-panel rounded-2xl px-3 py-2.5 sm:px-5 sm:py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-amber-50/90 transition-all duration-500"
+  >
+    <!-- Time of Day Presets -->
+    <div class="flex items-center gap-1.5">
+      <button data-mood="sunset" class="mood-btn hud-btn active text-xs px-3 py-2 rounded-xl border border-transparent">
+        Sunset
+      </button>
+      <button data-mood="twilight" class="mood-btn hud-btn text-xs px-3 py-2 rounded-xl border border-transparent">
+        Twilight
+      </button>
+      <button data-mood="dawn" class="mood-btn hud-btn text-xs px-3 py-2 rounded-xl border border-transparent">
+        Dawn
+      </button>
+    </div>
+
+    <!-- Action Controls -->
+    <div class="flex items-center gap-1.5 sm:gap-2 ml-auto">
+      <button id="breezeBtn" class="hud-btn text-xs px-3 py-2 rounded-xl border border-amber-200/20">
+        Breeze: Gentle
+      </button>
+      <button id="replayBtn" class="hud-btn text-xs px-3 py-2 rounded-xl border border-amber-200/20">
+        Replay Bloom
+      </button>
+      <button id="hideHudBtn" title="Hide Controls" class="hud-btn text-xs px-3 py-2 rounded-xl border border-amber-200/20 text-amber-200/80">
+        Hide
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Golden Hour Sunflower Meadow
+     * -----------------------------------------------------------------------
+     * A 60 FPS, HiDPI HTML5 Canvas botanical painting featuring:
+     *  - Smoothly interpolated atmospheric themes (Sunset, Twilight, Dawn)
+     *  - Multi-stop sky gradients, twinkling stars, volumetric god rays, & rim-lit clouds
+     *  - Layered atmospheric mountains, mist valleys, & a sun-kissed reflection stream
+     *  - A Rule-of-Thirds trio of organically growing & blooming sunflowers with
+     *    4 curved Bezier petal rings, veined heart-shaped leaves, & 3D-domed Fibonacci seeds
+     *  - Animated Monarch & Blue Morpho butterflies, gliding birds, swaying wildflowers,
+     *    and interactive glowing fireflies/pollen sparks.
+     */
+
+    // =========================================================================
+    // 1. MATH & COLOR UTILITIES
+    // =========================================================================
+    const clamp = (v, min = 0, max = 1) => (v < min ? min : v > max ? max : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (t) => {
+      const c = clamp(t);
+      return c * c * (3 - 2 * c);
+    };
+    const hash = (n) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+    const mixRGB = (c1, c2, t) => [
+      lerp(c1[0], c2[0], t),
+      lerp(c1[1], c2[1], t),
+      lerp(c1[2], c2[2], t),
+    ];
+    const rgba = (c, a = 1) => `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${a})`;
+
+    // =========================================================================
+    // 2. ATMOSPHERIC MOOD PALETTES
+    // =========================================================================
+    const MOODS = {
+      sunset: {
+        sky: [
+          [16, 22, 72],    // zenith
+          [68, 44, 126],   // upper violet
+          [178, 72, 134],  // mid rose
+          [246, 124, 96],  // warm coral
+          [255, 198, 102], // horizon gold
+        ],
+        sunPos: [0.24, 0.34],
+        sunCore: [255, 252, 226],
+        sunGlow: [255, 192, 92],
+        starAlpha: 0.42,
+        cloudTop: [255, 226, 186],
+        cloudMid: [238, 146, 152],
+        cloudBase: [132, 76, 128],
+        hills: [
+          [66, 52, 108],
+          [48, 62, 96],
+          [32, 82, 66],
+          [22, 68, 34],
+        ],
+        hillRim: [255, 184, 118],
+        mist: [255, 196, 146],
+        waterTint: [248, 158, 112],
+        fireflyGlow: 0.85,
+        sunlightTint: [255, 224, 146],
+      },
+      twilight: {
+        sky: [
+          [7, 10, 34],
+          [24, 24, 76],
+          [72, 42, 112],
+          [138, 66, 118],
+          [204, 116, 122],
+        ],
+        sunPos: [0.22, 0.50],
+        sunCore: [255, 218, 186],
+        sunGlow: [228, 112, 136],
+        starAlpha: 0.98,
+        cloudTop: [212, 148, 178],
+        cloudMid: [118, 74, 132],
+        cloudBase: [48, 34, 82],
+        hills: [
+          [32, 28, 68],
+          [24, 34, 62],
+          [16, 48, 44],
+          [12, 38, 24],
+        ],
+        hillRim: [192, 114, 158],
+        mist: [148, 112, 182],
+        waterTint: [158, 96, 148],
+        fireflyGlow: 1.35,
+        sunlightTint: [214, 162, 224],
+      },
+      dawn: {
+        sky: [
+          [34, 64, 128],
+          [88, 114, 176],
+          [194, 142, 172],
+          [252, 176, 148],
+          [255, 232, 172],
+        ],
+        sunPos: [0.28, 0.30],
+        sunCore: [255, 254, 238],
+        sunGlow: [255, 224, 158],
+        starAlpha: 0.12,
+        cloudTop: [255, 246, 232],
+        cloudMid: [248, 198, 194],
+        cloudBase: [168, 134, 166],
+        hills: [
+          [88, 92, 142],
+          [66, 98, 122],
+          [48, 114, 86],
+          [32, 92, 46],
+        ],
+        hillRim: [255, 234, 178],
+        mist: [255, 236, 212],
+        waterTint: [255, 206, 168],
+        fireflyGlow: 0.45,
+        sunlightTint: [255, 242, 196],
+      },
+    };
+
+    // Deep-clone mood state for smooth real-time transitions
+    const cloneMood = (m) => JSON.parse(JSON.stringify(m));
+    let currentMood = cloneMood(MOODS.sunset);
+    let targetMood = MOODS.sunset;
+
+    function blendMood(cur, tgt, rate) {
+      for (let i = 0; i < cur.sky.length; i++) cur.sky[i] = mixRGB(cur.sky[i], tgt.sky[i], rate);
+      cur.sunPos[0] = lerp(cur.sunPos[0], tgt.sunPos[0], rate);
+      cur.sunPos[1] = lerp(cur.sunPos[1], tgt.sunPos[1], rate);
+      cur.sunCore = mixRGB(cur.sunCore, tgt.sunCore, rate);
+      cur.sunGlow = mixRGB(cur.sunGlow, tgt.sunGlow, rate);
+      cur.starAlpha = lerp(cur.starAlpha, tgt.starAlpha, rate);
+      cur.cloudTop = mixRGB(cur.cloudTop, tgt.cloudTop, rate);
+      cur.cloudMid = mixRGB(cur.cloudMid, tgt.cloudMid, rate);
+      cur.cloudBase = mixRGB(cur.cloudBase, tgt.cloudBase, rate);
+      for (let i = 0; i < cur.hills.length; i++) cur.hills[i] = mixRGB(cur.hills[i], tgt.hills[i], rate);
+      cur.hillRim = mixRGB(cur.hillRim, tgt.hillRim, rate);
+      cur.mist = mixRGB(cur.mist, tgt.mist, rate);
+      cur.waterTint = mixRGB(cur.waterTint, tgt.waterTint, rate);
+      cur.fireflyGlow = lerp(cur.fireflyGlow, tgt.fireflyGlow, rate);
+      cur.sunlightTint = mixRGB(cur.sunlightTint, tgt.sunlightTint, rate);
+    }
+
+    // =========================================================================
+    // 3. CANVAS & STATE SETUP
+    // =========================================================================
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    let DPR = Math.min(window.devicePixelRatio || 1, 2);
+    let SCALE = 1;
+    let GROUND_Y = H * 0.78;
+
+    let animStart = performance.now();
+    let breezeModes = [
+      { label: 'Calm', strength: 0.45 },
+      { label: 'Gentle', strength: 1.0 },
+      { label: 'Breezy', strength: 1.85 },
+    ];
+    let breezeIdx = 1;
+    let currentBreeze = 1.0;
+
+    // Pointer interaction state
+    const pointer = { x: -999, y: -999, vx: 0, vy: 0, active: false };
+    const sparks = [];
+
+    // =========================================================================
+    // 4. PRECOMPUTED PROCEDURAL SCENE DATA
+    // =========================================================================
+    // Stars
+    const STARS = Array.from({ length: 85 }, (_, i) => ({
+      rx: hash(i * 13.7 + 1.1),
+      ry: hash(i * 7.3 + 2.9) * 0.46,
+      size: 0.7 + hash(i * 5.1) * 1.8,
+      phase: hash(i * 19.3) * Math.PI * 2,
+      speed: 1.2 + hash(i * 3.9) * 2.5,
+    }));
+
+    // Drifting clouds
+    const CLOUDS = [
+      { rx: 0.16, ry: 0.16, scale: 1.15, speed: 0.0045, puffs: [[-56, 6, 26], [-22, -6, 36], [18, -3, 32], [54, 7, 24], [0, 8, 28]] },
+      { rx: 0.56, ry: 0.21, scale: 1.35, speed: 0.0032, puffs: [[-64, 8, 28], [-24, -8, 40], [20, -4, 36], [62, 6, 26], [-2, 10, 30]] },
+      { rx: 0.84, ry: 0.13, scale: 0.92, speed: 0.0052, puffs: [[-48, 5, 22], [-14, -6, 30], [22, -2, 27], [50, 6, 20]] },
+      { rx: 0.36, ry: 0.31, scale: 0.78, speed: 0.0026, puffs: [[-42, 4, 18], [-10, -5, 25], [18, -2, 23], [44, 5, 16]] },
+    ];
+
+    // Distant silhouette sunflowers on the mid meadow
+    const DISTANT_FLOWERS = Array.from({ length: 28 }, (_, i) => ({
+      rx: 0.03 + hash(i * 29.1 + 4.2) * 0.94,
+      height: 16 + hash(i * 11.3) * 22,
+      lean: (hash(i * 6.7) - 0.5) * 10,
+      phase: hash(i * 4.3) * Math.PI * 2,
+    }));
+
+    // Foreground meadow grass & golden foxtail stalks
+    const GRASS = Array.from({ length: 175 }, (_, i) => ({
+      rx: hash(i * 17.3 + 0.5),
+      yOff: hash(i * 9.1) * 52,
+      height: 32 + hash(i * 5.7) * 68,
+      curve: (hash(i * 11.9) - 0.5) * 34,
+      width: 1.6 + hash(i * 3.3) * 2.4,
+      hueMix: hash(i * 7.1),
+      phase: hash(i * 14.3) * Math.PI * 2,
+      isWheat: i % 9 === 0,
+    }));
+
+    // Wildflowers
+    const WILDFLOWER_COLORS = [
+      { petal: [255, 92, 128], center: [255, 224, 104] }, // crimson poppy
+      { petal: [194, 134, 255], center: [255, 240, 162] }, // twilight lavender
+      { petal: [104, 198, 255], center: [255, 232, 118] }, // sky cornflower
+      { petal: [255, 162, 62], center: [255, 244, 148] },  // marigold
+      { petal: [255, 248, 232], center: [255, 196, 52] },  // chamomile daisy
+    ];
+    const WILDFLOWERS = Array.from({ length: 34 }, (_, i) => ({
+      rx: 0.03 + hash(i * 23.1 + 1.7) * 0.94,
+      yOff: 8 + hash(i * 8.3) * 44,
+      height: 28 + hash(i * 6.1) * 46,
+      size: 4.5 + hash(i * 4.9) * 3.5,
+      palette: WILDFLOWER_COLORS[i % WILDFLOWER_COLORS.length],
+      phase: hash(i * 12.1) * Math.PI * 2,
+    }));
+
+    // 320-floret 3D spherical Fibonacci seed spiral
+    const GOLDEN_ANGLE = 2.399963229728653;
+    const SEEDS = [];
+    const NUM_SEEDS = 320;
+    for (let i = 0; i < NUM_SEEDS; i++) {
+      const frac = Math.sqrt((i + 0.5) / NUM_SEEDS);
+      const ang = i * GOLDEN_ANGLE;
+      // Spherical dome projection so outer seeds gently curve around the disk edge
+      const domeR = Math.sin(frac * Math.PI * 0.46) / Math.sin(Math.PI * 0.46);
+      const ux = domeR * Math.cos(ang);
+      const uy = domeR * Math.sin(ang);
+      const uz = Math.sqrt(Math.max(0.05, 1 - ux * ux - uy * uy));
+      // Directional sun lighting from top-left
+      const light = clamp(ux * -0.58 + uy * -0.52 + uz * 0.62, 0, 1);
+
+      let baseCol;
+      let sz;
+      if (frac < 0.34) {
+        baseCol = mixRGB([26, 11, 8], [58, 24, 12], frac / 0.34);
+        sz = 2.1 + 0.9 * frac;
+      } else if (frac < 0.74) {
+        baseCol = mixRGB([62, 26, 12], [142, 62, 18], (frac - 0.34) / 0.40);
+        sz = 2.6 + 1.1 * frac;
+      } else {
+        baseCol = mixRGB([194, 98, 20], [255, 220, 62], (frac - 0.74) / 0.26);
+        sz = 3.2;
+      }
+      const finalCol = mixRGB(baseCol, [255, 224, 128], light * 0.32);
+      SEEDS.push({ ux, uy, sz, col: rgba(finalCol, 1), frac });
+    }
+
+    // 4 overlapping painterly petal rings
+    const PETAL_LAYERS = [
+      { count: 24, lenScale: 1.08, rot: 0.00, baseCol: [184, 62, 4],   midCol: [238, 128, 12], tipCol: [255, 196, 36], start: 0.00, end: 0.62, width: 14.5 },
+      { count: 24, lenScale: 0.98, rot: 0.13, baseCol: [216, 98, 8],   midCol: [252, 174, 18], tipCol: [255, 226, 58], start: 0.12, end: 0.76, width: 13.5 },
+      { count: 22, lenScale: 0.85, rot: 0.06, baseCol: [242, 142, 12], midCol: [255, 208, 32], tipCol: [255, 244, 98], start: 0.24, end: 0.88, width: 12.0 },
+      { count: 18, lenScale: 0.66, rot: 0.20, baseCol: [252, 178, 20], midCol: [255, 232, 58], tipCol: [255, 252, 142], start: 0.36, end: 1.00, width: 10.2 },
+    ];
+
+    // Precompute natural organic petal variations
+    const PETAL_JITTER = PETAL_LAYERS.map((layer, li) =>
+      Array.from({ length: layer.count }, (_, k) => {
+        const s = li * 100 + k;
+        return {
+          lenJ: 0.90 + 0.19 * hash(s * 3.7 + 1.1),
+          angJ: (hash(s * 7.3 + 2.4) - 0.5) * 0.075,
+          widJ: 0.88 + 0.22 * hash(s * 5.1 + 4.2),
+          curl: (hash(s * 9.1 + 0.7) - 0.5) * 0.15,
+          wavePhase: hash(s * 2.9) * Math.PI * 2,
+        };
+      })
+    );
+
+    // Hero Trio Sunflower Composition (Rule-of-Thirds botanical depth)
+    const SUNFLOWERS = [
+      // Back-left companion sunflower
+      {
+        rx: 0.31,
+        stemHeight: 0.34,
+        scale: 0.68,
+        swayOffset: 1.4,
+        growDelay: 0.45,
+        bloomDelay: 2.4,
+        curveDir: -1,
+        leaves: [
+          { u: 0.30, side: -1, ang: 0.48, len: 92 },
+          { u: 0.56, side: 1, ang: 0.40, len: 82 },
+        ],
+      },
+      // Back-right delicate companion sunflower
+      {
+        rx: 0.76,
+        stemHeight: 0.30,
+        scale: 0.60,
+        swayOffset: 2.8,
+        growDelay: 0.85,
+        bloomDelay: 2.9,
+        curveDir: 1,
+        leaves: [
+          { u: 0.34, side: 1, ang: 0.45, len: 84 },
+          { u: 0.60, side: -1, ang: 0.44, len: 74 },
+        ],
+      },
+      // Foreground Hero Sunflower (slightly right of center, majestically facing the golden sun)
+      {
+        rx: 0.54,
+        stemHeight: 0.48,
+        scale: 1.05,
+        swayOffset: 0.0,
+        growDelay: 0.0,
+        bloomDelay: 1.85,
+        curveDir: -0.7,
+        leaves: [
+          { u: 0.22, side: 1, ang: 0.46, len: 138 },
+          { u: 0.44, side: -1, ang: 0.38, len: 128 },
+          { u: 0.66, side: 1, ang: 0.52, len: 96 },
+        ],
+      },
+    ];
+
+    // Glowing fireflies & drifting golden pollen
+    const FIREFLIES = Array.from({ length: 42 }, (_, i) => ({
+      x: hash(i * 4.3 + 0.2),
+      y: 0.32 + hash(i * 7.9 + 1.5) * 0.64,
+      vx: (hash(i * 2.7) - 0.5) * 0.00018,
+      vy: -0.00012 - hash(i * 5.9) * 0.00022,
+      size: 2.5 + hash(i * 11.1) * 5.2,
+      phase: hash(i * 13.3) * Math.PI * 2,
+      speed: 1.4 + hash(i * 8.7) * 2.2,
+      warmth: hash(i * 3.1),
+    }));
+
+    // =========================================================================
+    // 5. RESIZE HANDLER
+    // =========================================================================
+    function resize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(W * DPR);
+      canvas.height = Math.floor(H * DPR);
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      SCALE = Math.min(W / 1000, H / 720);
+      SCALE = clamp(SCALE, 0.52, 1.45);
+      GROUND_Y = H * 0.80;
+    }
+
+    window.addEventListener('resize', resize);
+
+    // =========================================================================
+    // 6. SCENIC BACKGROUND & ATMOSPHERE RENDERERS
+    // =========================================================================
+    function drawSkyAndSun(T, m) {
+      // 1. Silky 5-stop atmospheric gradient
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y + 40);
+      skyGrad.addColorStop(0.00, rgba(m.sky[0]));
+      skyGrad.addColorStop(0.24, rgba(m.sky[1]));
+      skyGrad.addColorStop(0.52, rgba(m.sky[2]));
+      skyGrad.addColorStop(0.78, rgba(m.sky[3]));
+      skyGrad.addColorStop(1.00, rgba(m.sky[4]));
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      const sunX = W * m.sunPos[0];
+      const sunY = H * m.sunPos[1];
+      const sunR = 44 * SCALE;
+
+      // 2. Twinkling twilight stars in upper zenith
+      if (m.starAlpha > 0.02) {
+        ctx.save();
+        for (const s of STARS) {
+          const sx = s.rx * W;
+          const sy = s.ry * H;
+          const distSun = Math.hypot(sx - sunX, sy - sunY);
+          if (distSun < 190 * SCALE) continue;
+          const heightFade = clamp(1 - s.ry / 0.46);
+          const twinkle = 0.45 + 0.55 * Math.sin(T * s.speed + s.phase);
+          const alpha = m.starAlpha * heightFade * twinkle;
+          ctx.fillStyle = `rgba(255, 248, 228, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.size * SCALE, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 3. Volumetric multi-layer sun halo & crepuscular god rays
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      const outerHalo = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, 340 * SCALE);
+      outerHalo.addColorStop(0.0, rgba(m.sunCore, 0.95));
+      outerHalo.addColorStop(0.18, rgba(m.sunGlow, 0.58));
+      outerHalo.addColorStop(0.52, rgba(m.sunGlow, 0.18));
+      outerHalo.addColorStop(1.0, rgba(m.sunGlow, 0.0));
+      ctx.fillStyle = outerHalo;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 340 * SCALE, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating volumetric god rays
+      const rayCount = 14;
+      for (let i = 0; i < rayCount; i++) {
+        const baseAng = (i / rayCount) * Math.PI * 2 + T * 0.025;
+        const pulse = 0.55 + 0.45 * Math.sin(T * 0.7 + i * 2.1);
+        const rayLen = (210 + 130 * hash(i * 9.3)) * SCALE;
+        const spread = 0.045 + 0.02 * hash(i * 4.7);
+
+        const rayGrad = ctx.createLinearGradient(
+          sunX, sunY,
+          sunX + Math.cos(baseAng) * rayLen,
+          sunY + Math.sin(baseAng) * rayLen
+        );
+        rayGrad.addColorStop(0, rgba(m.sunCore, 0.20 * pulse));
+        rayGrad.addColorStop(0.5, rgba(m.sunGlow, 0.07 * pulse));
+        rayGrad.addColorStop(1, rgba(m.sunGlow, 0));
+
+        ctx.fillStyle = rayGrad;
+        ctx.beginPath();
+        ctx.moveTo(sunX, sunY);
+        ctx.lineTo(sunX + Math.cos(baseAng - spread) * rayLen, sunY + Math.sin(baseAng - spread) * rayLen);
+        ctx.lineTo(sunX + Math.cos(baseAng + spread) * rayLen, sunY + Math.sin(baseAng + spread) * rayLen);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Glowing solar disc
+      const discGrad = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunR * 1.15);
+      discGrad.addColorStop(0.0, rgba([255, 255, 245], 1));
+      discGrad.addColorStop(0.75, rgba(m.sunCore, 0.96));
+      discGrad.addColorStop(1.0, rgba(m.sunGlow, 0));
+      ctx.fillStyle = discGrad;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 4. Drifting rim-lit volumetric clouds
+      for (const c of CLOUDS) {
+        const cx = ((c.rx + T * c.speed * currentBreeze) % 1.32 - 0.16) * W;
+        const cy = c.ry * H;
+        const sc = c.scale * SCALE;
+        const dirToSun = cx > sunX ? -1 : 1;
+
+        // Shadow base
+        ctx.fillStyle = rgba(m.cloudBase, 0.58);
+        for (const [ox, oy, r] of c.puffs) {
+          ctx.beginPath();
+          ctx.arc(cx + ox * sc, cy + (oy + 5) * sc, r * sc, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Mid body
+        ctx.fillStyle = rgba(m.cloudMid, 0.72);
+        for (const [ox, oy, r] of c.puffs) {
+          ctx.beginPath();
+          ctx.arc(cx + (ox + dirToSun * 3) * sc, cy + oy * sc, r * 0.92 * sc, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Sunlit rim highlight
+        ctx.fillStyle = rgba(m.cloudTop, 0.78);
+        for (const [ox, oy, r] of c.puffs) {
+          ctx.beginPath();
+          ctx.arc(cx + (ox + dirToSun * 7) * sc, cy + (oy - 4) * sc, r * 0.74 * sc, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      return { sunX, sunY };
+    }
+
+    function hillY(x, baseY, amp1, f1, p1, amp2, f2) {
+      return baseY - amp1 * Math.sin(x * f1 + p1) - amp2 * Math.sin(x * f2);
+    }
+
+    function drawLandscape(T, m, sunX) {
+      const layers = [
+        { yOff: -125 * SCALE, a1: 38 * SCALE, f1: 0.0034, p1: 0.6, a2: 16 * SCALE, f2: 0.009, col: m.hills[0], rimAlpha: 0.35 },
+        { yOff: -78 * SCALE,  a1: 26 * SCALE, f1: 0.0046, p1: 2.3, a2: 11 * SCALE, f2: 0.013, col: m.hills[1], rimAlpha: 0.30 },
+        { yOff: -42 * SCALE,  a1: 18 * SCALE, f1: 0.0065, p1: 1.1, a2: 7 * SCALE,  f2: 0.018, col: m.hills[2], rimAlpha: 0.25 },
+      ];
+
+      layers.forEach((L, idx) => {
+        const base = GROUND_Y + L.yOff;
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        for (let x = 0; x <= W + 16; x += 14) {
+          ctx.lineTo(x, hillY(x, base, L.a1, L.f1, L.p1, L.a2, L.f2));
+        }
+        ctx.lineTo(W, H);
+        ctx.closePath();
+
+        // Subtle atmospheric vertical gradient on each hill
+        const hGrad = ctx.createLinearGradient(0, base - L.a1, 0, H);
+        hGrad.addColorStop(0, rgba(L.col, 1));
+        hGrad.addColorStop(0.55, rgba(mixRGB(L.col, [10, 20, 18], 0.35), 1));
+        ctx.fillStyle = hGrad;
+        ctx.fill();
+
+        // Warm backlit golden ridge highlight
+        ctx.strokeStyle = rgba(m.hillRim, L.rimAlpha);
+        ctx.lineWidth = 2.0 * SCALE;
+        ctx.beginPath();
+        for (let x = 0; x <= W + 16; x += 14) {
+          const y = hillY(x, base, L.a1, L.f1, L.p1, L.a2, L.f2);
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Soft valley mist band after the first mountain ridge
+        if (idx === 0) {
+          const mistGrad = ctx.createLinearGradient(0, base - 10, 0, base + 75 * SCALE);
+          mistGrad.addColorStop(0, rgba(m.mist, 0));
+          mistGrad.addColorStop(0.5, rgba(m.mist, 0.20));
+          mistGrad.addColorStop(1, rgba(m.mist, 0));
+          ctx.fillStyle = mistGrad;
+          ctx.fillRect(0, base - 10, W, 85 * SCALE);
+        }
+
+        // Shimmering golden creek nestled behind the mid meadow
+        if (idx === 1) {
+          const creekY = GROUND_Y - 56 * SCALE;
+          const creekH = 26 * SCALE;
+          const creekGrad = ctx.createLinearGradient(0, creekY, 0, creekY + creekH);
+          creekGrad.addColorStop(0, rgba(m.waterTint, 0.65));
+          creekGrad.addColorStop(0.5, rgba(m.sunCore, 0.55));
+          creekGrad.addColorStop(1, rgba(m.hills[2], 0.4));
+          ctx.fillStyle = creekGrad;
+          ctx.fillRect(0, creekY, W, creekH);
+
+          // Animated molten sun ripples on the water
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          for (let r = 0; r < 14; r++) {
+            const ry = creekY + (r / 14) * creekH;
+            const spread = (24 + r * 9) * SCALE;
+            const shimmerX = sunX + Math.sin(T * 2.2 + r * 1.4) * 14 * SCALE;
+            ctx.fillStyle = rgba(m.sunCore, 0.34 * (1 - r / 16));
+            ctx.beginPath();
+            ctx.ellipse(shimmerX, ry, spread, 1.8 * SCALE, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Distant silhouetted sunflower field on the third hill
+        if (idx === 2) {
+          const wind = Math.sin(T * 1.25) * currentBreeze;
+          for (const df of DISTANT_FLOWERS) {
+            const dx = df.rx * W;
+            const dy = hillY(dx, base, L.a1, L.f1, L.p1, L.a2, L.f2) + 5 * SCALE;
+            const sway = Math.sin(T * 1.4 + df.phase) * 3.5 * currentBreeze;
+            const tx = dx + df.lean + sway + wind * 2;
+            const ty = dy - df.height * SCALE;
+
+            ctx.strokeStyle = rgba(mixRGB(m.hills[2], [18, 48, 28], 0.4), 0.9);
+            ctx.lineWidth = 1.6 * SCALE;
+            ctx.beginPath();
+            ctx.moveTo(dx, dy);
+            ctx.quadraticCurveTo(dx + sway * 0.4, (dy + ty) * 0.5, tx, ty);
+            ctx.stroke();
+
+            ctx.fillStyle = rgba(mixRGB([224, 154, 46], m.sunGlow, 0.35), 0.85);
+            ctx.beginPath();
+            ctx.arc(tx, ty, 4.2 * SCALE, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'rgba(54, 28, 14, 0.9)';
+            ctx.beginPath();
+            ctx.arc(tx, ty, 2.0 * SCALE, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      });
+
+      // Foreground lush meadow hill
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let x = 0; x <= W + 16; x += 14) {
+        ctx.lineTo(x, hillY(x, GROUND_Y, 10 * SCALE, 0.008, 0.3, 4 * SCALE, 0.020));
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+
+      const fgGrad = ctx.createLinearGradient(0, GROUND_Y - 12 * SCALE, 0, H);
+      fgGrad.addColorStop(0, rgba(m.hills[3], 1));
+      fgGrad.addColorStop(1, rgba(mixRGB(m.hills[3], [6, 22, 12], 0.65), 1));
+      ctx.fillStyle = fgGrad;
+      ctx.fill();
+    }
+
+    // =========================================================================
+    // 7. BOTANICAL SUNFLOWER RENDERER
+    // =========================================================================
+    function getStemPoint(sf, u, T) {
+      const baseX = sf.rx * W;
+      const baseY = hillY(baseX, GROUND_Y, 10 * SCALE, 0.008, 0.3, 4 * SCALE, 0.020) + 18 * SCALE;
+      const totalH = sf.stemHeight * H;
+      const windWave = Math.sin(T * 1.15 + sf.swayOffset) * 14 * currentBreeze * SCALE;
+      const pointerPush = pointer.active
+        ? clamp((pointer.x - baseX) / (W * 0.5), -1, 1) * 10 * SCALE * (u * u)
+        : 0;
+
+      const x =
+        baseX +
+        sf.curveDir * 24 * SCALE * Math.sin(u * Math.PI * 1.15) +
+        (windWave + pointerPush) * Math.pow(u, 1.75);
+      const y = baseY - totalH * u;
+      return { x, y };
+    }
+
+    function drawSunflowerLeaf(ax, ay, side, angle, length, sc, T, phase) {
+      if (length < 6) return;
+      const windFlutter = Math.sin(T * 1.7 + phase) * 0.05 * currentBreeze;
+      const ang = (side > 0 ? -angle : -Math.PI + angle) + windFlutter;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(ang);
+
+      const L = length * sc;
+      const droop = side * 0.24 * L;
+
+      // Broad heart-shaped sunflower leaf silhouette via smooth cubic Beziers
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(L * 0.16, -L * 0.50, L * 0.56, -L * 0.46 + droop * 0.4, L, droop);
+      ctx.bezierCurveTo(L * 0.56, L * 0.44 + droop * 0.5, L * 0.16, L * 0.48, 0, 0);
+      ctx.closePath();
+
+      const leafGrad = ctx.createLinearGradient(0, -L * 0.35, L, L * 0.35);
+      if (side > 0) {
+        leafGrad.addColorStop(0, '#2a702c');
+        leafGrad.addColorStop(0.5, '#469c3e');
+        leafGrad.addColorStop(1, '#78be4e');
+      } else {
+        leafGrad.addColorStop(0, '#1e5822');
+        leafGrad.addColorStop(0.5, '#347d34');
+        leafGrad.addColorStop(1, '#5da642');
+      }
+      ctx.fillStyle = leafGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(18, 56, 20, 0.75)';
+      ctx.lineWidth = 1.4 * sc;
+      ctx.stroke();
+
+      // Sunlit upper rim
+      ctx.strokeStyle = 'rgba(176, 232, 102, 0.55)';
+      ctx.lineWidth = 1.6 * sc;
+      ctx.beginPath();
+      ctx.moveTo(L * 0.08, -L * 0.14);
+      ctx.bezierCurveTo(L * 0.24, -L * 0.44, L * 0.58, -L * 0.40 + droop * 0.38, L * 0.94, droop * 0.95);
+      ctx.stroke();
+
+      // Midrib & organic branching veins
+      ctx.strokeStyle = 'rgba(156, 218, 92, 0.72)';
+      ctx.lineWidth = 2.0 * sc;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(L * 0.48, droop * 0.25, L * 0.92, droop * 0.92);
+      ctx.stroke();
+
+      ctx.lineWidth = 1.0 * sc;
+      for (const t of [0.22, 0.42, 0.62, 0.78]) {
+        const mx = L * t;
+        const my = droop * t * t;
+        const vw = L * (0.32 - 0.22 * t);
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.quadraticCurveTo(mx + L * 0.08, my + sgn * vw * 0.55, mx + L * 0.16, my + sgn * vw);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawCurvedPetal(hx, hy, baseR, angle, length, width, curl, gradColors, sc) {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(angle);
+
+      const x0 = baseR;
+      const x1 = baseR + length;
+      const bend = curl * length;
+
+      // Painterly linear gradient along the petal (subsurface golden glow toward tip)
+      const pGrad = ctx.createLinearGradient(x0, 0, x1, bend);
+      pGrad.addColorStop(0.0, rgba(gradColors[0], 1));
+      pGrad.addColorStop(0.52, rgba(gradColors[1], 1));
+      pGrad.addColorStop(1.0, rgba(gradColors[2], 0.96));
+
+      ctx.beginPath();
+      ctx.moveTo(x0, -width * 0.25);
+      ctx.bezierCurveTo(
+        x0 + length * 0.28, -width * 1.05 + bend * 0.25,
+        x0 + length * 0.68, -width * 0.78 + bend * 0.68,
+        x1, bend
+      );
+      ctx.bezierCurveTo(
+        x0 + length * 0.68, width * 0.78 + bend * 0.68,
+        x0 + length * 0.28, width * 1.05 + bend * 0.25,
+        x0, width * 0.25
+      );
+      ctx.closePath();
+
+      ctx.fillStyle = pGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(138, 48, 4, 0.28)';
+      ctx.lineWidth = 0.85 * sc;
+      ctx.stroke();
+
+      // Delicate central specular crease
+      ctx.strokeStyle = 'rgba(255, 252, 202, 0.42)';
+      ctx.lineWidth = 1.15 * sc;
+      ctx.beginPath();
+      ctx.moveTo(x0 + length * 0.08, 0);
+      ctx.quadraticCurveTo(x0 + length * 0.52, bend * 0.4, x0 + length * 0.84, bend * 0.84);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawSunflowerHead(hx, hy, bloom, sc, T, swayOffset, sunX, sunY, m) {
+      const swayRot = Math.sin(T * 1.15 + swayOffset) * 0.04 * currentBreeze;
+      const diskR = 54 * sc * (0.36 + 0.64 * smoothstep(bloom * 1.25));
+      const petalMaxL = 94 * sc;
+      const sunAng = Math.atan2(sunY - hy, sunX - hx);
+
+      // Subtle warm aura behind the hero bloom
+      if (bloom > 0.25) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const aura = ctx.createRadialGradient(hx, hy, diskR * 0.5, hx, hy, (diskR + petalMaxL) * 1.15);
+        aura.addColorStop(0, rgba(m.sunGlow, 0.22 * bloom));
+        aura.addColorStop(1, rgba(m.sunGlow, 0));
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(hx, hy, (diskR + petalMaxL) * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 1. Pointed green calyx sepals
+      const sepalOpen = smoothstep(bloom * 2.2);
+      if (sepalOpen > 0.04) {
+        for (let k = 0; k < 16; k++) {
+          const ang = swayRot + (Math.PI * 2 * k) / 16 + 0.1;
+          const sLen = (24 + 26 * sepalOpen) * sc;
+          drawCurvedPetal(
+            hx, hy, diskR * 0.72, ang, sLen, 8.8 * sc, 0.02,
+            [[26, 82, 28], [52, 134, 46], [108, 188, 76]],
+            sc
+          );
+        }
+      }
+
+      // 2. 4 vibrant overlapping curved Bezier petal rings
+      PETAL_LAYERS.forEach((layer, li) => {
+        const open = smoothstep((bloom - layer.start) / (layer.end - layer.start));
+        if (open <= 0.01) return;
+        const jitters = PETAL_JITTER[li];
+
+        for (let k = 0; k < layer.count; k++) {
+          const j = jitters[k];
+          const flutter = Math.sin(T * 2.1 + j.wavePhase + swayOffset) * 0.018 * currentBreeze;
+          const ang = layer.rot + swayRot + (Math.PI * 2 * k) / layer.count + j.angJ + flutter;
+          const L = petalMaxL * layer.lenScale * j.lenJ * (0.16 + 0.84 * open);
+          const Wp = layer.width * sc * j.widJ * (0.52 + 0.48 * open);
+
+          // Directional sunlight catches petals facing the sun
+          const sunHit = 0.5 + 0.5 * Math.cos(ang - sunAng);
+          const c0 = mixRGB(layer.baseCol, m.sunlightTint, 0.10 * sunHit);
+          const c1 = mixRGB(layer.midCol, m.sunlightTint, 0.22 * sunHit);
+          const c2 = mixRGB(layer.tipCol, [255, 255, 224], 0.28 * sunHit);
+
+          drawCurvedPetal(hx, hy, diskR * 0.82, ang, L, Wp, j.curl, [c0, c1, c2], sc);
+        }
+      });
+
+      // 3. 3D-shaded espresso-velvet seed disk + 320 Fibonacci florets
+      const diskGrad = ctx.createRadialGradient(
+        hx - diskR * 0.24, hy - diskR * 0.24, diskR * 0.08,
+        hx, hy, diskR
+      );
+      diskGrad.addColorStop(0.0, '#6a3016');
+      diskGrad.addColorStop(0.55, '#3b180a');
+      diskGrad.addColorStop(0.88, '#230d05');
+      diskGrad.addColorStop(1.0, '#4f240e');
+
+      ctx.fillStyle = diskGrad;
+      ctx.beginPath();
+      ctx.arc(hx, hy, diskR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer golden pollen ring
+      ctx.strokeStyle = 'rgba(255, 210, 62, 0.48)';
+      ctx.lineWidth = 2.6 * sc;
+      ctx.beginPath();
+      ctx.arc(hx, hy, diskR * 0.94, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Fibonacci phyllotaxis florets
+      const seedScale = diskR * 0.91;
+      const cosR = Math.cos(swayRot);
+      const sinR = Math.sin(swayRot);
+      const szMult = sc * (0.55 + 0.45 * bloom);
+
+      for (const s of SEEDS) {
+        const rx = (s.ux * cosR - s.uy * sinR) * seedScale;
+        const ry = (s.ux * sinR + s.uy * cosR) * seedScale;
+        ctx.fillStyle = s.col;
+        ctx.beginPath();
+        ctx.arc(hx + rx, hy + ry, s.sz * szMult * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawSunflower(sf, T, sunX, sunY, m) {
+      const g = smoothstep((T - sf.growDelay) / 2.8);
+      const b = smoothstep((T - sf.bloomDelay) / 5.4);
+      if (g <= 0.01) return null;
+
+      const sc = sf.scale * SCALE;
+      const steps = 22;
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        pts.push(getStemPoint(sf, (i / steps) * g, T));
+      }
+
+      // 1. Broad veined leaves attached to stem
+      for (const lf of sf.leaves) {
+        const gl = smoothstep((g - lf.u) / 0.28);
+        if (gl > 0.01) {
+          const anchor = getStemPoint(sf, lf.u, T);
+          drawSunflowerLeaf(anchor.x, anchor.y, lf.side, lf.ang, lf.len * gl, sc, T, sf.swayOffset + lf.u * 4);
+        }
+      }
+
+      // 2. Sturdy tapered stem with sunlit rim highlight
+      ctx.lineCap = 'round';
+      for (let i = 0; i < steps; i++) {
+        const u = (i / steps) * g;
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+
+        // Shadow body
+        ctx.strokeStyle = rgba(mixRGB([26, 78, 28], [46, 122, 42], u));
+        ctx.lineWidth = (15.5 - 5.5 * u) * sc;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        // Sunlit highlight ridge (left side facing sun)
+        ctx.strokeStyle = rgba(mixRGB([92, 166, 56], [168, 224, 92], u), 0.78);
+        ctx.lineWidth = (4.8 - 1.5 * u) * sc;
+        ctx.beginPath();
+        ctx.moveTo(p0.x - 2.6 * sc, p0.y);
+        ctx.lineTo(p1.x - 2.6 * sc, p1.y);
+        ctx.stroke();
+      }
+
+      // 3. Sunflower head
+      const head = pts[pts.length - 1];
+      if (g > 0.16) {
+        drawSunflowerHead(head.x, head.y, b, sc, T, sf.swayOffset, sunX, sunY, m);
+      }
+
+      return { x: head.x, y: head.y, bloom: b };
+    }
+
+    // =========================================================================
+    // 8. LIVING ECOSYSTEM (GRASS, WILDFLOWERS, BUTTERFLIES, BIRDS, FIREFLIES)
+    // =========================================================================
+    function drawForegroundMeadow(T, m) {
+      const wind = Math.sin(T * 1.35) * currentBreeze;
+
+      // Swaying curved grass blades & golden wheat stalks
+      ctx.lineCap = 'round';
+      for (const g of GRASS) {
+        const gx = g.rx * W;
+        const gy = hillY(gx, GROUND_Y, 10 * SCALE, 0.008, 0.3, 4 * SCALE, 0.020) + g.yOff * SCALE;
+        const sway = (wind * 12 + Math.sin(T * 2.1 + g.phase) * 5 * currentBreeze) * SCALE;
+        const tx = gx + g.curve * SCALE + sway;
+        const ty = gy - g.height * SCALE;
+
+        const baseCol = mixRGB([18, 66, 26], [88, 158, 52], g.hueMix);
+        const tipCol = g.isWheat
+          ? mixRGB([236, 186, 78], m.sunlightTint, 0.5)
+          : mixRGB([108, 188, 64], m.sunlightTint, 0.32);
+
+        const grad = ctx.createLinearGradient(gx, gy, tx, ty);
+        grad.addColorStop(0, rgba(baseCol, 0.95));
+        grad.addColorStop(1, rgba(tipCol, 0.92));
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = g.width * SCALE;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.quadraticCurveTo(gx + sway * 0.35, gy - g.height * 0.55 * SCALE, tx, ty);
+        ctx.stroke();
+
+        // Delicate golden seed head on wheat/foxtail stalks
+        if (g.isWheat) {
+          ctx.fillStyle = rgba(tipCol, 0.85);
+          for (let k = 0; k < 4; k++) {
+            const kt = 0.72 + k * 0.08;
+            const kx = lerp(gx + sway * 0.35, tx, kt);
+            const ky = lerp(gy - g.height * 0.55 * SCALE, ty, kt);
+            ctx.beginPath();
+            ctx.ellipse(kx, ky, 2.2 * SCALE, 4.5 * SCALE, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Multi-petal wildflowers
+      for (const wf of WILDFLOWERS) {
+        const fx = wf.rx * W;
+        const fy = hillY(fx, GROUND_Y, 10 * SCALE, 0.008, 0.3, 4 * SCALE, 0.020) + wf.yOff * SCALE;
+        const sway = (wind * 9 + Math.sin(T * 1.9 + wf.phase) * 4 * currentBreeze) * SCALE;
+        const tx = fx + sway;
+        const ty = fy - wf.height * SCALE;
+
+        ctx.strokeStyle = 'rgba(42, 114, 46, 0.9)';
+        ctx.lineWidth = 1.6 * SCALE;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.quadraticCurveTo(fx + sway * 0.3, fy - wf.height * 0.5 * SCALE, tx, ty);
+        ctx.stroke();
+
+        const ps = wf.size * SCALE;
+        ctx.fillStyle = rgba(wf.palette.petal, 0.95);
+        for (let p = 0; p < 5; p++) {
+          const pa = (p * Math.PI * 2) / 5 + sway * 0.03;
+          ctx.beginPath();
+          ctx.arc(tx + Math.cos(pa) * ps * 0.78, ty + Math.sin(pa) * ps * 0.78, ps * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = rgba(wf.palette.center, 1);
+        ctx.beginPath();
+        ctx.arc(tx, ty, ps * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawButterfly(x, y, flap, tilt, upperCol, lowerCol, trimCol) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+
+      const w = 13 * SCALE * (0.22 + 0.78 * Math.abs(flap));
+      for (const sgn of [-1, 1]) {
+        // Forewing
+        ctx.fillStyle = upperCol;
+        ctx.strokeStyle = trimCol;
+        ctx.lineWidth = 1.1 * SCALE;
+        ctx.beginPath();
+        ctx.moveTo(0, -1 * SCALE);
+        ctx.bezierCurveTo(sgn * w * 1.4, -14 * SCALE, sgn * w * 1.8, -2 * SCALE, sgn * w * 0.75, 2 * SCALE);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Hindwing
+        ctx.fillStyle = lowerCol;
+        ctx.beginPath();
+        ctx.moveTo(0, 1 * SCALE);
+        ctx.bezierCurveTo(sgn * w * 1.2, 2 * SCALE, sgn * w * 1.0, 11 * SCALE, sgn * w * 0.2, 8 * SCALE);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Iridescent wing dot
+        ctx.fillStyle = 'rgba(255, 250, 230, 0.85)';
+        ctx.beginPath();
+        ctx.arc(sgn * w * 0.88, -4.5 * SCALE, 1.8 * SCALE, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Body & delicate antennae
+      ctx.strokeStyle = '#24181b';
+      ctx.lineWidth = 2.0 * SCALE;
+      ctx.beginPath();
+      ctx.moveTo(0, -6.5 * SCALE);
+      ctx.lineTo(0, 6.5 * SCALE);
+      ctx.stroke();
+
+      ctx.lineWidth = 0.9 * SCALE;
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, -6 * SCALE);
+        ctx.quadraticCurveTo(sgn * 2.5 * SCALE, -10 * SCALE, sgn * 4.5 * SCALE, -11.5 * SCALE);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawGlidingBirds(T) {
+      ctx.strokeStyle = 'rgba(42, 24, 52, 0.78)';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const speed = 28 + i * 7;
+        const bx = ((T * speed + i * 260) % (W + 180)) - 90;
+        const by = H * (0.17 + i * 0.045) + Math.sin(T * 0.9 + i * 2.1) * 14 * SCALE;
+        const sz = (0.92 - i * 0.13) * SCALE;
+        const flap = Math.sin(T * 6.2 + i * 1.8) * 5.5 * sz;
+
+        ctx.lineWidth = 1.7 * sz;
+        ctx.beginPath();
+        ctx.moveTo(bx - 12 * sz, by + flap);
+        ctx.quadraticCurveTo(bx - 5 * sz, by - 4 * sz, bx, by);
+        ctx.quadraticCurveTo(bx + 5 * sz, by - 4 * sz, bx + 12 * sz, by + flap);
+        ctx.stroke();
+      }
+    }
+
+    function drawFirefliesAndSparks(T, m) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+
+      // Ambient drifting fireflies / golden pollen motes
+      for (const f of FIREFLIES) {
+        f.x += f.vx * currentBreeze;
+        f.y += f.vy;
+
+        // Gentle pointer attraction/swirl
+        const px = f.x * W;
+        const py = f.y * H;
+        if (pointer.active) {
+          const dx = pointer.x - px;
+          const dy = pointer.y - py;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 160 * SCALE && dist > 4) {
+            f.x += (dx / dist) * 0.00055;
+            f.y += (dy / dist) * 0.00055;
+          }
+        }
+
+        if (f.y < 0.12) {
+          f.y = 0.96;
+          f.x = Math.random();
+        }
+        if (f.x < -0.05) f.x = 1.05;
+        if (f.x > 1.05) f.x = -0.05;
+
+        const drawX = f.x * W + Math.sin(T * 0.9 + f.phase) * 18 * SCALE;
+        const drawY = f.y * H;
+        const pulse = (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(T * f.speed + f.phase))) * m.fireflyGlow;
+        const rad = f.size * SCALE * (0.85 + 0.35 * pulse);
+
+        const glowCol = f.warmth > 0.5 ? [255, 214, 102] : [255, 242, 168];
+        const grad = ctx.createRadialGradient(drawX, drawY, 0, drawX, drawY, rad * 2.4);
+        grad.addColorStop(0.0, rgba([255, 254, 232], clamp(0.95 * pulse)));
+        grad.addColorStop(0.35, rgba(glowCol, clamp(0.45 * pulse)));
+        grad.addColorStop(1.0, rgba(glowCol, 0));
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(drawX, drawY, rad * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Interactive click/tap golden pollen sparks
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vy -= 0.025; // float softly upward
+        sp.vx *= 0.985;
+        sp.life -= 0.016;
+
+        if (sp.life <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        const r = sp.size * sp.life * SCALE;
+        const grad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, r * 2.6);
+        grad.addColorStop(0, `rgba(255, 252, 224, ${sp.life})`);
+        grad.addColorStop(0.4, `rgba(255, 198, 78, ${sp.life * 0.55})`);
+        grad.addColorStop(1, 'rgba(255, 198, 78, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r * 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function spawnSparks(x, y, count = 14) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 0.6 + Math.random() * 2.4;
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.6,
+          size: 2.5 + Math.random() * 4.0,
+          life: 0.75 + Math.random() * 0.55,
+        });
+      }
+    }
+
+    // =========================================================================
+    // 9. MAIN 60 FPS ANIMATION LOOP
+    // =========================================================================
+    function animate(now) {
+      const T = (now - animStart) * 0.001;
+
+      // Smoothly transition mood & breeze
+      blendMood(currentMood, targetMood, 0.035);
+      currentBreeze = lerp(currentBreeze, breezeModes[breezeIdx].strength, 0.05);
+
+      // 1. Sky, stars, volumetric sun & clouds
+      const { sunX, sunY } = drawSkyAndSun(T, currentMood);
+
+      // 2. Distant birds
+      drawGlidingBirds(T);
+
+      // 3. Layered atmospheric hills, valley mist & golden reflection stream
+      drawLandscape(T, currentMood, sunX);
+
+      // 4. Trio of organically growing & blooming sunflowers
+      let heroHead = null;
+      for (const sf of SUNFLOWERS) {
+        const res = drawSunflower(sf, T, sunX, sunY, currentMood);
+        if (sf.scale > 1.0 && res) heroHead = res;
+      }
+
+      // 5. Lush swaying foreground meadow & wildflowers
+      drawForegroundMeadow(T, currentMood);
+
+      // 6. Animated butterflies orbiting the hero bloom
+      if (heroHead && heroHead.bloom > 0.2) {
+        // Blue Morpho Butterfly
+        const bx1 = heroHead.x + (165 * Math.cos(T * 0.68) + 28 * Math.sin(T * 1.7)) * SCALE;
+        const by1 = heroHead.y + (-52 + 54 * Math.sin(T * 1.05)) * SCALE;
+        drawButterfly(
+          bx1, by1,
+          Math.sin(T * 11.5),
+          Math.sin(T * 0.68) * 0.25,
+          '#42c8ff', '#268ee8', '#153e8c'
+        );
+
+        // Golden-Rose Monarch Butterfly
+        const bx2 = heroHead.x - (182 * Math.cos(T * 0.56 + 1.3)) * SCALE;
+        const by2 = heroHead.y + (16 + 58 * Math.sin(T * 0.88 + 0.7)) * SCALE;
+        drawButterfly(
+          bx2, by2,
+          Math.sin(T * 12.8 + 1.1),
+          -Math.sin(T * 0.56 + 1.3) * 0.25,
+          '#ff8e3c', '#f5568e', '#59162d'
+        );
+      }
+
+      // 7. Glowing bokeh fireflies & interactive pollen sparks
+      drawFirefliesAndSparks(T, currentMood);
+
+      requestAnimationFrame(animate);
+    }
+
+    // =========================================================================
+    // 10. POINTER & HUD CONTROLS
+    // =========================================================================
+    canvas.addEventListener('pointermove', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+      if (Math.random() < 0.25) {
+        spawnSparks(e.clientX, e.clientY, 1);
+      }
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+      pointer.active = false;
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+      spawnSparks(e.clientX, e.clientY, 16);
+    });
+
+    // Mood switcher buttons
+    const moodButtons = document.querySelectorAll('.mood-btn');
+    moodButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-mood');
+        if (MOODS[key]) {
+          targetMood = MOODS[key];
+          moodButtons.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+        }
+      });
+    });
+
+    // Breeze toggle
+    const breezeBtn = document.getElementById('breezeBtn');
+    breezeBtn.addEventListener('click', () => {
+      breezeIdx = (breezeIdx + 1) % breezeModes.length;
+      breezeBtn.textContent = `Breeze: ${breezeModes[breezeIdx].label}`;
+    });
+
+    // Replay bloom animation
+    document.getElementById('replayBtn').addEventListener('click', () => {
+      animStart = performance.now();
+    });
+
+    // Hide / Show HUD for distraction-free mode
+    const hudBar = document.getElementById('hudBar');
+    const titleBadge = document.getElementById('titleBadge');
+    const hideHudBtn = document.getElementById('hideHudBtn');
+    const showHudBtn = document.getElementById('showHudBtn');
+
+    hideHudBtn.addEventListener('click', () => {
+      hudBar.classList.add('opacity-0', 'pointer-events-none', 'translate-y-4');
+      titleBadge.classList.add('opacity-0');
+      showHudBtn.classList.remove('hidden');
+    });
+
+    showHudBtn.addEventListener('click', () => {
+      hudBar.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-4');
+      titleBadge.classList.remove('opacity-0');
+      showHudBtn.classList.add('hidden');
+    });
+
+    // Start cleanly after window load
+    window.onload = function () {
+      resize();
+      animStart = performance.now();
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
